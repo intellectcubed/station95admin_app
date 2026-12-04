@@ -3,6 +3,47 @@ let current_schedule_day = null;
 let working_schedule_day = null;
 let commandHistory = [];
 
+// ---- Calendar API key handling ----
+// The X-API-KEY is never committed to the repo. The user types it once and it
+// is stored in this browser's localStorage.
+const API_KEY_STORAGE = 'calendarApiKey';
+
+function getApiKey(forcePrompt = false) {
+  let key = forcePrompt ? null : localStorage.getItem(API_KEY_STORAGE);
+  if (!key) {
+    key = (prompt('Enter the calendar API key:') || '').trim();
+    if (key) {
+      localStorage.setItem(API_KEY_STORAGE, key);
+    }
+  }
+  return key;
+}
+
+// Remove the stored key (e.g. on a shared computer). Call from the console or a button.
+function forgetApiKey() {
+  localStorage.removeItem(API_KEY_STORAGE);
+  showMessage('Calendar API key cleared from this browser.');
+}
+
+// fetch() wrapper that adds the X-API-KEY header. On 401/403 it clears the
+// stored key, asks for it again, and retries once.
+async function apiFetch(url, options = {}) {
+  const send = (key) => fetch(url, {
+    ...options,
+    headers: { ...(options.headers || {}), 'X-API-KEY': key || '' }
+  });
+
+  let res = await send(getApiKey());
+  if (res.status === 401 || res.status === 403) {
+    localStorage.removeItem(API_KEY_STORAGE);
+    const newKey = getApiKey(true);
+    if (newKey) {
+      res = await send(newKey);
+    }
+  }
+  return res;
+}
+
 // Helper functions for loading state
 function showLoading(message) {
   const output = document.getElementById("output");
@@ -20,7 +61,7 @@ async function loadDate() {
 
   showLoading("Loading schedule...");
 
-  const res = await fetch(`${window.APP_CONFIG.API_BASE_URL}?action=get_schedule_day&date=${date}`);
+  const res = await apiFetch(`${window.APP_CONFIG.API_BASE_URL}?action=get_schedule_day&date=${date}`);
   const json = await res.json();
 
   // Parse the day_schedule JSON string from the response
@@ -267,7 +308,7 @@ async function preview_button() {
     console.log("Preview URL:", url);
     console.log("Preview payload:", payload);
 
-    const res = await fetch(url, {
+    const res = await apiFetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -372,7 +413,7 @@ async function apply() {
   console.log("Commands being applied:", commandsString);
 
   try {
-    const res = await fetch(url, {
+    const res = await apiFetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -404,7 +445,7 @@ async function apply() {
 }
 
 async function loadBackups(date) {
-  const res = await fetch(`${window.APP_CONFIG.API_BASE_URL}?action=list_backups&date=${date}`);
+  const res = await apiFetch(`${window.APP_CONFIG.API_BASE_URL}?action=list_backups&date=${date}`);
   const json = await res.json();
   
   const backupsBody = document.getElementById("backupsBody");
@@ -467,7 +508,7 @@ async function restore() {
 
     const url = `${window.APP_CONFIG.API_BASE_URL}?action=rollback&date=${date}&change_id=${backupId}`;
     console.log("Restore URL:", url);
-    const res = await fetch(url);
+    const res = await apiFetch(url);
     const json = await res.json();
 
     console.log("Restore response:", json);
